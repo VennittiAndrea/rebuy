@@ -226,3 +226,9 @@ __marimo__/
 .claude/backups
 .claude/CLAUDE.md
 .claude/settings.json
+
+.claude/local
+
+
+# experiment output
+page.html
