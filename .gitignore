@@ -216,3 +216,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# AIHarness symlink install — machine-local, per install-to-repo.sh.
+.claude/skills
+.claude/agents
+.claude/harness-rules
+.claude/harness-hooks
+.claude/.aiharness-manifest
+.claude/backups
+.claude/CLAUDE.md
+.claude/settings.json
