@@ -24,11 +24,12 @@ from dataclasses import asdict
 
 # The lab has no package layout, so each step's directory goes on the path.
 _SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
-for _step in ("search_parsing", "scraping", "json_parsing"):
+for _step in ("search_parsing", "scraping", "json_parsing", "filtering"):
     sys.path.insert(0, os.path.join(_SRC, _step))
 
 from build_urls import ConfigError, Search, _slug, build_all, load_config  # noqa: E402
 from fetch_html import check_page, fetch  # noqa: E402
+from filter_ads import AccessoryFilter, VocabularyError, load_vocabulary, split_ads  # noqa: E402
 from merge_ads import merge  # noqa: E402
 from parse_ads import extract_ads  # noqa: E402
 from curl_cffi.requests.exceptions import RequestException  # noqa: E402
@@ -102,15 +103,36 @@ def main() -> int:
         print("FAIL   every search failed; nothing to merge", file=sys.stderr)
         return 1
 
-    merged, dropped = merge(ad_lists)
+    merged, duplicates = merge(ad_lists)
+    print(f"merged {len(merged)} unique ads · {duplicates} duplicate(s) dropped")
+
+    # Accessories last: de-duplicating first means an ad is judged once.
+    try:
+        vocabulary = load_vocabulary(config["exclude_vocabulary"])
+    except VocabularyError as exc:
+        print(f"FAIL   {exc}", file=sys.stderr)
+        return 1
+    kept, excluded = split_ads(merged, AccessoryFilter(
+        config["name"], config["filter_accessories"], vocabulary
+    ))
+    if excluded:
+        print(f"filter {len(excluded)} look like accessories, not the product")
+        for ad in excluded:
+            print(f"  drop {(ad.get('price') or 0):7.0f}  {ad.get('title', '')[:56]}")
+
     merged_path = os.path.join(out_dir, f"{product}-merged.json")
     with open(merged_path, "w", encoding="utf-8") as handle:
-        handle.write(json.dumps(merged, ensure_ascii=False, indent=2) + "\n")
+        handle.write(json.dumps(kept, ensure_ascii=False, indent=2) + "\n")
+    if kept:
+        print(f"       newest {kept[0].get('date')} · oldest {kept[-1].get('date')}")
+    print(f"saved  {merged_path} · {len(kept)} ads")
 
-    print(f"merged {len(merged)} unique ads · {dropped} duplicate(s) dropped")
-    if merged:
-        print(f"       newest {merged[0].get('date')} · oldest {merged[-1].get('date')}")
-    print(f"saved  {merged_path}")
+    # Written even when empty: "nothing was excluded" is worth being able to
+    # see, and this file is the only way to audit a wrongly dropped bargain.
+    excluded_path = os.path.join(out_dir, f"{product}-excluded.json")
+    with open(excluded_path, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps(excluded, ensure_ascii=False, indent=2) + "\n")
+    print(f"saved  {excluded_path} · {len(excluded)} ads")
 
     if failures:
         sys.stdout.flush()

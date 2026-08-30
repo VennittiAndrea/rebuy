@@ -21,6 +21,15 @@ keywords:
   - garanzia
   - perfetto
 
+# Drop ads selling an accessory *for* the product ("Cover per iPhone 17")
+# rather than the product. Set false to keep everything.
+filter_accessories: true
+
+# The accessory words themselves live in lab/config/accessories.yaml. Point at
+# a different file when a product family has its own accessories -- that is
+# also where you add a one-off word for this search.
+# exclude_vocabulary: lab/config/bici.yaml
+
 # Where to look. Either a plain region name ("italia" for everywhere), or a
 # mapping when you want a province, a city, or the neighbouring regions.
 area: italia
@@ -31,7 +40,7 @@ area: italia
 #   include_nearby: true    # -> annunci-emilia-romagna-vicino
 
 # The most you want to pay: becomes pe=300. Needs a category to take effect.
-reference_price: 300
+reference_price: 1000
 # price_min: 100          # becomes ps=100
 
 # Only ads that can be shipped -> shp=true.
@@ -39,4 +48,4 @@ delivery: true
 
 # Match the name in the ad title only, not the description -> qso=true.
 # subito's own default is false.
-title_only: false
+title_only: true

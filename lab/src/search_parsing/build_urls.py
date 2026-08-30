@@ -43,6 +43,11 @@ DEFAULTS = {
     "website": [],
     "category": [],
     "keywords": [],
+    # Accessory filtering. The vocabulary itself lives in its own file --
+    # see lab/config/accessories.yaml and lab/docs/FILTERING.md.
+    "filter_accessories": True,
+    # Path to an alternative accessory vocabulary; None uses the default file.
+    "exclude_vocabulary": None,
     "area": ALL_ITALY,
     "reference_price": None,
     "price_min": None,

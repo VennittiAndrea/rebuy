@@ -1,7 +1,8 @@
 One command runs a configuration end to end.
 
-`lab/orchestrator/run_search.py` chains the four steps: read the config, build
-the search URLs, fetch and parse each one, then merge the results.
+`lab/orchestrator/run_search.py` chains the steps: read the config, build the
+search URLs, fetch and parse each one, merge the results, then drop the ads
+that sell an accessory rather than the product (FILTERING.md).
 
 ```
 $ python3 lab/orchestrator/run_search.py lab/config/search.yaml
@@ -10,9 +11,13 @@ config lab/config/search.yaml
 WARN   keywords are not part of the URL (garanzia, perfetto) -- ...
   ok   subito-telefonia · 30 ads -> iphone-17-subito-telefonia.json
   ok   subito-informatica · 30 ads -> iphone-17-subito-informatica.json
-merged 60 unique ads · 0 duplicate(s) dropped
-       newest 2026-08-30 19:09:56 · oldest 2025-12-25 08:24:55
-saved  out/iphone-17/iphone-17-merged.json
+merged 35 unique ads · 0 duplicate(s) dropped
+filter 8 look like accessories, not the product
+  drop      20  Cover per Iphone 17 Pro Max
+  ...
+       newest 2026-08-30 21:38:26 · oldest 2025-12-20 19:32:38
+saved  out/iphone-17/iphone-17-merged.json · 27 ads
+saved  out/iphone-17/iphone-17-excluded.json · 8 ads
 ```
 
 Output is one directory per configuration, named from its `name`:
@@ -21,8 +26,13 @@ Output is one directory per configuration, named from its `name`:
 out/iphone-17/
     iphone-17-subito-telefonia.json     one search, one JSON
     iphone-17-subito-informatica.json
-    iphone-17-merged.json               all of them, de-duplicated, newest first
+    iphone-17-merged.json               de-duplicated, filtered, newest first
+    iphone-17-excluded.json             what the accessory filter removed
 ```
+
+`merged.json` holds what survived the filter; `excluded.json` holds what it
+dropped, written even when empty so a wrongly removed ad can be found rather
+than guessed at.
 
 Every filename is `<product>-<site>-<category>.json`, so a JSON stays
 identifiable once it is copied out of its directory -- the product is not left

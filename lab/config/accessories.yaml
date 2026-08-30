@@ -1,0 +1,148 @@
+# Vocabulary for the accessory filter (lab/src/filtering/, see FILTERING.md).
+#
+# An ad whose title puts one of these words *before* the product is selling an
+# accessory, not the product: "Cover per iPhone 17".
+#
+# Endings are matched loosely, so a word of five letters or more also matches
+# with any vowel or -s in its final slot: "custodia" covers "custodie" and the
+# typo "custodis". Words of four letters or fewer match exactly, so short
+# plurals have to be written out ("cavo" and "cavi") -- that is the price of
+# "case" not matching "casa".
+#
+# The groups are for humans; the filter flattens them. Add a group when a new
+# product family brings its own accessories, and point a search at a different
+# file with `exclude_vocabulary:` in its config.
+
+accessories:
+  protective:
+    - cover
+    - custodia
+    - case
+    - guscio
+    - bumper
+    - fondina
+    - astuccio
+    - borsa
+    - borsello
+    - sleeve
+    - pochette
+
+  screen:
+    - pellicola
+    - vetro temperato
+    - vetro protettivo
+    - protezione schermo
+    - salvaschermo
+    - screen protector
+    - protezione
+    - protector
+    - skin
+
+  power:
+    - caricabatterie
+    - carica batterie
+    - caricatore
+    - charger
+    - alimentatore
+    - powerbank
+    - power bank
+    - batteria
+    - base di ricarica
+    - dock
+
+  cables:
+    - cavo
+    - cavi          # spelled out: four-letter words are matched exactly
+    - cavetto
+    - cable
+    - adattatore
+    - adapter
+    - prolunga
+    - hub
+
+  audio:
+    - auricolari
+    - auricolare
+    - cuffie
+    - cuffia
+    - headset
+    - earphones
+    - altoparlante
+    - speaker
+
+  mounting:
+    - supporto
+    - staffa
+    - stand
+    - cavalletto
+    - treppiede
+    - tripod
+    - holder
+    - mount
+    - rig
+    - porta carte
+    - portacarte
+
+  wearables:
+    - cinturino
+    - laccetto
+    - strap
+    - bracciale
+    - tracolla
+
+  spare_parts:
+    - ricambio
+    - ricambi
+    - display
+    - scocca
+    - vetro posteriore
+    - pennino
+    - stylus
+
+  # For a console, the games are the accessory.
+  console:
+    - gioco
+    - giochi
+    - game
+    - games
+    - controller
+    - joystick
+    - joypad
+    - volante
+    - telecomando
+    - memory card
+
+  catch_all:
+    - kit
+    - accessori
+    - accessorio
+
+# "Cover PER iPhone" -- marks the product as a compatibility reference rather
+# than the thing being sold. Change these to move to another language.
+compatibility_phrases:
+  - per
+  - x               # common Italian shorthand for "per"
+  - compatibile con
+  - compatibili con
+  - adatto a
+  - adatta a
+  - adatto per
+  - adatta per
+  - for
+  - compatible with
+  - suitable for
+  - fits
+
+# "iPhone 17 CON cover" -- the product sold *with* an extra, which is the
+# product being sold. These rescue a title the drop rules would otherwise catch.
+bundle_words:
+  - con
+  - incluso
+  - inclusa
+  - inclusi
+  - include
+  - comprende
+  - più
+  - with
+  - includes
+  - plus
