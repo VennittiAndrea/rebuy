@@ -13,6 +13,7 @@ Usage:
 import argparse
 import json
 import sys
+from dataclasses import dataclass
 from urllib.parse import urlencode
 
 SUBITO_BASE = "https://www.subito.it"
@@ -23,7 +24,17 @@ SUBITO_BASE = "https://www.subito.it"
 ALL_CATEGORIES = "usato"
 ALL_ITALY = "italia"
 
-SUPPORTED_SITES = ("subito",)
+@dataclass(frozen=True)
+class Search:
+    """One fetch: which site, which category, and the URL that combines them.
+
+    The orchestrator names its output files from site and category, so they
+    travel with the URL rather than being re-derived from it.
+    """
+
+    site: str
+    category: str
+    url: str
 
 # Every key the config may set, with the default applied when it is absent.
 # Anything else is a typo and is rejected rather than silently ignored.
@@ -131,12 +142,19 @@ def subito_url(config: dict, category: str, area: dict) -> str:
     return f"{SUBITO_BASE}/{'/'.join(segments)}/?{urlencode(params)}"
 
 
-def build_all(config: dict) -> tuple[list[str], list[str]]:
-    """Return (urls, warnings). One URL per supported website x category."""
+# One builder per site; adding ebay means adding its function here.
+BUILDERS = {"subito": subito_url}
+SUPPORTED_SITES = tuple(BUILDERS)
+
+
+def build_all(config: dict) -> tuple[list[Search], list[str]]:
+    """Return (searches, warnings). One Search per supported website x category."""
     warnings = []
     area = parse_area(config["area"])
 
-    sites = [_slug(s) for s in config["website"]] or ["subito"]
+    # dict.fromkeys de-duplicates while keeping the order written in the config;
+    # a repeated entry would otherwise fetch twice and collide on output name.
+    sites = list(dict.fromkeys(_slug(s) for s in config["website"])) or ["subito"]
     unsupported = [s for s in sites if s not in SUPPORTED_SITES]
     if unsupported:
         warnings.append(
@@ -147,7 +165,7 @@ def build_all(config: dict) -> tuple[list[str], list[str]]:
     if not sites:
         raise ConfigError(f"no supported website in 'website' -- have {', '.join(SUPPORTED_SITES)}")
 
-    categories = [_slug(c) for c in config["category"]] or [ALL_CATEGORIES]
+    categories = list(dict.fromkeys(_slug(c) for c in config["category"])) or [ALL_CATEGORIES]
     if categories == [ALL_CATEGORIES] and (
         config["reference_price"] is not None or config["price_min"] is not None
     ):
@@ -161,7 +179,12 @@ def build_all(config: dict) -> tuple[list[str], list[str]]:
             "subito's q= is a single AND query; they are for filtering after the fetch"
         )
 
-    return [subito_url(config, c, area) for _ in sites for c in categories], warnings
+    searches = [
+        Search(site, category, BUILDERS[site](config, category, area))
+        for site in sites
+        for category in categories
+    ]
+    return searches, warnings
 
 
 def main() -> int:
@@ -172,7 +195,7 @@ def main() -> int:
 
     try:
         config = load_config(args.config)
-        urls, warnings = build_all(config)
+        searches, warnings = build_all(config)
     except FileNotFoundError:
         print(f"FAIL   {args.config} not found", file=sys.stderr)
         return 1
@@ -181,10 +204,10 @@ def main() -> int:
         return 1
 
     print(f"read   {args.config}")
-    print(f"       \"{config['name']}\" · {len(urls)} search URL(s)")
+    print(f"       \"{config['name']}\" · {len(searches)} search URL(s)")
 
     with open(args.out, "w", encoding="utf-8") as handle:
-        handle.write("".join(url + "\n" for url in urls))
+        handle.write("".join(s.url + "\n" for s in searches))
     print(f"saved  {args.out}")
 
     for warning in warnings:

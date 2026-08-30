@@ -234,3 +234,5 @@ __marimo__/
 page.html
 ads.json
 search_urls.txt
+out/
+*merged.json

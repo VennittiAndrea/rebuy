@@ -41,6 +41,10 @@ Two gotchas that cost time:
 - The blob is the *whole* server state, so it is large. Match the script tag,
   do not try to JSON-decode the page.
 
+These are the individual steps, useful when iterating on the parser. To run a
+whole configuration in one command, see ORCHESTRATOR.md; `merge_ads.py`, which
+combines several of these JSONs into one, is documented there too.
+
 Pipeline -- steps over files on disk. The URL comes from `build_urls.py`
 (SEARCH_PARSING.md); `fetch_html.py` saves `page.html`, `parse_ads.py` reads it
 and writes `ads.json`:
