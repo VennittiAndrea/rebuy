@@ -49,3 +49,7 @@ delivery: true
 # Match the name in the ad title only, not the description -> qso=true.
 # subito's own default is false.
 title_only: true
+
+# Send new ads to Telegram. Credentials come from TELEGRAM_BOT_TOKEN and
+# TELEGRAM_CHAT_ID in the environment -- see lab/docs/NOTIFICATION.md.
+notify: true

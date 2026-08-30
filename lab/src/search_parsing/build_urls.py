@@ -48,6 +48,9 @@ DEFAULTS = {
     "filter_accessories": True,
     # Path to an alternative accessory vocabulary; None uses the default file.
     "exclude_vocabulary": None,
+    # Telegram notifications. Credentials come from the environment, never
+    # from here -- see lab/docs/NOTIFICATION.md.
+    "notify": False,
     "area": ALL_ITALY,
     "reference_price": None,
     "price_min": None,

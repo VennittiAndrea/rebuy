@@ -24,7 +24,7 @@ from dataclasses import asdict
 
 # The lab has no package layout, so each step's directory goes on the path.
 _SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
-for _step in ("search_parsing", "scraping", "json_parsing", "filtering"):
+for _step in ("search_parsing", "scraping", "json_parsing", "filtering", "notifications"):
     sys.path.insert(0, os.path.join(_SRC, _step))
 
 from build_urls import ConfigError, Search, _slug, build_all, load_config  # noqa: E402
@@ -32,6 +32,7 @@ from fetch_html import check_page, fetch  # noqa: E402
 from filter_ads import AccessoryFilter, VocabularyError, load_vocabulary, split_ads  # noqa: E402
 from merge_ads import merge  # noqa: E402
 from parse_ads import extract_ads  # noqa: E402
+from telegram import TelegramError, notify  # noqa: E402
 from curl_cffi.requests.exceptions import RequestException  # noqa: E402
 
 
@@ -52,6 +53,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", nargs="?", default="lab/config/search.yaml")
     parser.add_argument("--out-dir", default="out")
+    parser.add_argument("--dry-run-notify", action="store_true",
+                        help="print the notifications instead of sending them")
     parser.add_argument(
         "--delay",
         type=float,
@@ -133,6 +136,27 @@ def main() -> int:
     with open(excluded_path, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(excluded, ensure_ascii=False, indent=2) + "\n")
     print(f"saved  {excluded_path} · {len(excluded)} ads")
+
+    if config["notify"]:
+        # Seed silently the first time: nobody wants a whole search history
+        # delivered as notifications.
+        seen_path = os.path.join(out_dir, f"{product}-seen.json")
+        first_run = not os.path.exists(seen_path)
+        try:
+            sent, held_back = notify(
+                kept, seen_path, dry_run=args.dry_run_notify, seed=first_run
+            )
+        except TelegramError as exc:
+            sys.stdout.flush()
+            print(f"FAIL   telegram: {exc}", file=sys.stderr)
+            return 1
+        if first_run:
+            print(f"notify seeded {len(kept)} ids, sent nothing -- only later arrivals notify")
+        else:
+            print(f"notify {'would send' if args.dry_run_notify else 'sent'} {sent} new ad(s)")
+        if held_back:
+            sys.stdout.flush()
+            print(f"WARN   {held_back} older ad(s) skipped, not queued -- see NOTIFICATION.md", file=sys.stderr)
 
     if failures:
         sys.stdout.flush()
