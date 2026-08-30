@@ -41,8 +41,9 @@ Two gotchas that cost time:
 - The blob is the *whole* server state, so it is large. Match the script tag,
   do not try to JSON-decode the page.
 
-Pipeline -- two steps over a file on disk. `fetch_html.py` saves `page.html`,
-`parse_ads.py` reads it and writes `ads.json`:
+Pipeline -- steps over files on disk. The URL comes from `build_urls.py`
+(SEARCH_PARSING.md); `fetch_html.py` saves `page.html`, `parse_ads.py` reads it
+and writes `ads.json`:
 
 ```
 $ python3 lab/src/scraping/fetch_html.py

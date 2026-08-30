@@ -1,0 +1,42 @@
+# What to hunt for. build_urls.py turns this into the search URLs to fetch.
+
+# The product. Multiple words are fine -- they become q=dji+osmo+nano.
+name: iphone 17
+
+# One fetch per website. Empty -> subito.
+# Only subito is implemented; anything else is warned about and skipped.
+website:
+  - subito
+
+# One fetch per category, using subito's URL slug (the segment after
+# /vendita/). Empty -> "Tutte le categorie", which disables the price filter.
+category:
+  - telefonia
+  - informatica
+
+# Not part of the URL: subito's q= is a single AND query, so adding these
+# would narrow it to ads containing every word. Carried here for the
+# filtering step that runs after the ads are parsed.
+keywords:
+  - garanzia
+  - perfetto
+
+# Where to look. Either a plain region name ("italia" for everywhere), or a
+# mapping when you want a province, a city, or the neighbouring regions.
+area: italia
+# area:
+#   region: emilia-romagna
+#   province: bologna       # needs a region
+#   city: bologna           # needs a province
+#   include_nearby: true    # -> annunci-emilia-romagna-vicino
+
+# The most you want to pay: becomes pe=300. Needs a category to take effect.
+reference_price: 300
+# price_min: 100          # becomes ps=100
+
+# Only ads that can be shipped -> shp=true.
+delivery: true
+
+# Match the name in the ad title only, not the description -> qso=true.
+# subito's own default is false.
+title_only: false
