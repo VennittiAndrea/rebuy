@@ -85,12 +85,57 @@ $ python3 lab/src/json_parsing/parse_ads.py
 `search_urls.txt` and merging the results is the next step, and is where
 per-site rate limiting will have to live.
 
+## Validating the response
+
+A generated URL can be well-formed and still be wrong -- a misspelled region or
+a city that is not in the province gives subito's "Su Subito trovi tutto.
+Questa pagina, però, non c'è..." page. `fetch_html.py` catches this before
+saving, in `check_page()`.
+
+That page comes in two shapes, and no single signal covers both, so three are
+checked:
+
+| signal | static 404 (bad category, 13 KB) | stateful 404 (bad region/province/city, 64 KB) | good page |
+|---|---|---|---|
+| `"Su Subito trovi tutto"` | present | present | absent |
+| `props.pageProps.statusCode` | absent | `404` | `200` |
+| HTTP status | 404 | 404 | 200 |
+
+The headline text is the load-bearing one: it is the only marker on both
+shapes, and the only one that would still catch the page **if subito ever
+served it with a 200**. The status is checked as well, so a 404 is caught even
+if the wording changes.
+
+The trap is that the stateful shape is **not** an empty shell -- it returns a
+full 64 KB `__NEXT_DATA__` blob, so checking for the data blob alone accepts
+it. That same blob is what names the offending segment, via `query`:
+
+```
+$ python3 lab/src/scraping/fetch_html.py ".../telefonia/bologna/nowhere/?q=iphone"
+GET    https://www.subito.it/annunci-emilia-romagna/vendita/telefonia/bologna/nowhere/?q=iphone
+       HTTP 404 · 64 KB · 2.50s · impersonate=chrome
+FAIL   no such page on subito (HTTP 404) -- a path segment is wrong.
+       subito read the URL as: region=emilia-romagna, type=vendita, category=telefonia, city=bologna, town=nowhere, q=iphone
+```
+
+`town=nowhere` is the answer, printed rather than inferred. The static shape
+carries no state, so that line is absent there -- the headline and the status
+still stop it.
+
+**Nothing is written when the check fails.** No error page on disk, and
+`page.html` is left untouched, so a bad fetch cannot quietly replace the last
+good page with one `parse_ads.py` would then read.
+
+Three verdicts, all exit 1: the wrong-search page (by headline, by
+`statusCode`, or by HTTP 404), any other unexpected status, and a 200 with no
+`__NEXT_DATA__` (the Akamai bot challenge).
+
 ## Not done yet
 
 - **ebay.** `website: [subito, ebay]` builds the subito URLs, warns that ebay
   was skipped, and exits 0. Only the URL shape is missing -- the config already
   fans out per site. A config naming *no* supported site is an error.
-- **Category slugs are not validated.** Whatever you write is slugified and put
-  in the path, so a typo gives a 404 rather than a useful message. The slug is
-  the segment subito itself uses after `/vendita/` -- copy it from the site's
-  own URL.
+- **Category slugs are not validated before the fetch.** Whatever you write is
+  slugified and put in the path; the 404 check above is what catches a typo,
+  which costs a request. The slug is the segment subito itself uses after
+  `/vendita/` -- copy it from the site's own URL.

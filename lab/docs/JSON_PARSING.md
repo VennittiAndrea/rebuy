@@ -59,10 +59,11 @@ saved  ads.json
 ```
 
 Both report what happened rather than a byte count, because a byte count cannot
-distinguish the search page from a bot challenge. `fetch_html.py` checks the
-page for `__NEXT_DATA__` and **exits 1 with a warning if it is missing** -- a
-200 alone is not success, since Akamai serves its challenge with one too. That
-makes `fetch && parse` stop at the right step with the right diagnosis.
+distinguish the search page from an error page. `fetch_html.py` validates the
+response before saving it, and **exits 1 without touching `page.html`** when it
+is not a results page -- see "Validating the response" in SEARCH_PARSING.md.
+That makes `fetch && parse` stop at the right step with the right diagnosis,
+and leaves the last good page intact.
 
 Both defaults can be overridden (`fetch_html.py -o other.html`,
 `parse_ads.py other.html -o other.json`). Keeping the page on disk is the point:
