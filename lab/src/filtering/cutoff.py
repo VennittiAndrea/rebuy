@@ -81,12 +81,16 @@ def ad_date(ad: dict) -> datetime | None:
 
 
 def drop_older_than(ads: list[dict], cutoff: datetime) -> tuple[list[dict], list[dict]]:
-    """Return (kept, dropped). An ad exactly at the cutoff is kept, and so is
-    an ad whose date cannot be read -- both fail towards showing you the ad."""
+    """Return (kept, dropped). Kept means strictly newer than the cutoff: the
+    marker is the newest ad the previous run already saw, so keeping an ad at
+    the marker would re-present that same ad on every run.
+
+    An ad whose date cannot be read is kept -- that one still fails towards
+    showing you the ad, because there is nothing to compare."""
     kept, dropped = [], []
     for ad in ads:
         when = ad_date(ad)
-        (dropped if when is not None and when < cutoff else kept).append(ad)
+        (dropped if when is not None and when <= cutoff else kept).append(ad)
     return kept, dropped
 
 

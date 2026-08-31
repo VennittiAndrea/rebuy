@@ -48,8 +48,9 @@ DEFAULTS = {
     "filter_accessories": True,
     # Path to an alternative accessory vocabulary; None uses the default file.
     "exclude_vocabulary": None,
-    # Telegram notifications. Credentials come from the environment, never
-    # from here -- see lab/docs/NOTIFICATION.md.
+    # Telegram notifications: true, false, or "mock" to write the messages to
+    # a file instead of sending them. Credentials come from the environment,
+    # never from here -- see lab/docs/NOTIFICATION.md.
     "notify": False,
     # Path to the small file holding `last_check`. Kept out of this config so
     # a run rewrites only that file -- see lab/docs/CUTOFF.md.
@@ -105,6 +106,10 @@ def load_config(path: str) -> dict:
     config = {**DEFAULTS, **raw}
     if not config["name"]:
         raise ConfigError("'name' is required -- it is the product to search for")
+    # isinstance, not `in (True, False, ...)`: Python counts 1 as equal to True,
+    # so `notify: 1` would otherwise slip through as a boolean.
+    if not (isinstance(config["notify"], bool) or config["notify"] == "mock"):
+        raise ConfigError(f"'notify' must be true, false or \"mock\", not {config['notify']!r}")
     for key in ("website", "category", "keywords"):
         config[key] = _as_list(config[key], key)
     return config

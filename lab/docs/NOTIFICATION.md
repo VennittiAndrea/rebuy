@@ -85,7 +85,58 @@ One catch: by default a bot in a group only sees messages that mention it, so
 hello`), or turn privacy mode off in BotFather with `/setprivacy`. This affects
 only *reading*; sending works either way.
 
-## Running it
+## Running it without a bot
+
+You do not need a bot to exercise the pipeline. Set the transport to `mock`:
+
+```yaml
+notify: mock
+```
+
+The messages are written to `out/<product>/<product>-notifications.jsonl`
+instead of being sent, and **everything else behaves exactly as it will for
+real**: ids are recorded in the seen-file, the first run still seeds, re-runs
+still send nothing, and the limit still applies.
+
+```
+$ python3 lab/orchestrator/run_search.py lab/config/search.yaml
+cutoff 30 newer than 2026-08-30 12:00:00 · 5 older, dropped
+filter 7 look like accessories, not the product
+  mock      700  Iphone 17 air
+  mock      950  Iphone 17 pro
+notify mocked 3 new ad(s)
+saved  out/iphone-17/iphone-17-notifications.jsonl
+```
+
+Each line is the exact payload that would have been POSTed, so it can be
+inspected or diffed rather than merely eyeballed:
+
+```json
+{"sent_at": "2026-08-31 07:52:10", "transport": "mock",
+ "payload": {"chat_id": "MOCK_CHAT_ID", "parse_mode": "HTML",
+             "text": "\ud83d\udce6 <b>New listing</b>\n\n<b>iPhone 17 pro</b>\n...",
+             "reply_markup": {"inline_keyboard": [[{"text": "\ud83d\udd17 Open on subito",
+                                                    "url": "https://www.subito.it/..."}]]}}}
+```
+
+### mock or --dry-run-notify?
+
+They look similar and are not:
+
+| | writes messages | records seen ids | advances `last_check` | needs credentials |
+|---|---|---|---|---|
+| `notify: mock` | to a JSONL file | **yes** | **yes** | no |
+| `--dry-run-notify` | to the terminal | no | no | no |
+
+Use **mock** to test the system: because it advances state, a second run
+correctly sends nothing, which is the behaviour most worth checking. Use
+**--dry-run-notify** to preview one run without consequences -- it records
+nothing *and* leaves the recency marker alone, so it can be repeated and the
+ads it previewed are still waiting for the next real run. See `CUTOFF.md`.
+
+Switch to `notify: true` once the bot exists; nothing else changes.
+
+## Running it for real
 
 Turn it on in the search config:
 
@@ -168,6 +219,13 @@ sharply. If it fires regularly, the run interval is too long.
 
 ## Tests
 
-`lab/tests/test_telegram.py`, 21 tests, no network: escaping, what counts as
-new, the seen-file lifecycle, the limit, dry-run isolation, and a mid-run
-send failure leaving delivered ads recorded.
+`lab/tests/test_telegram.py`, 28 tests, no network: escaping, what counts as
+new, the seen-file lifecycle, the limit, dry-run isolation, a mid-run send
+failure leaving delivered ads recorded, and the mock transport -- including one
+test that fails if the mock so much as reaches for `requests.post`.
+
+`lab/tests/test_config.py` covers the `notify` key itself. `notify: 1` is
+rejected rather than quietly read as true, which it would be under a plain
+equality check since Python counts `1 == True`. YAML's own spellings of true
+(`yes`, `on`) are accepted, because PyYAML has already turned them into
+booleans before the check sees them.

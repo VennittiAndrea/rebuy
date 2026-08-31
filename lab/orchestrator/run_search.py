@@ -162,32 +162,62 @@ def main() -> int:
         handle.write(json.dumps(excluded, ensure_ascii=False, indent=2) + "\n")
     print(f"saved  {excluded_path} · {len(excluded)} ads")
 
-    if config["state_file"] and high_water:
-        save_last_check(config["state_file"], high_water)
-        print(f"state  last_check -> {high_water:%Y-%m-%d %H:%M:%S} in {config['state_file']}")
-        if args.init_state:
-            return 0
+    # --init-state exists to create the first marker, so it writes it and stops
+    # here: notifying about a page nobody has seen yet is the flood the marker
+    # is there to prevent.
+    if args.init_state:
+        if config["state_file"] and high_water:
+            save_last_check(config["state_file"], high_water)
+            print(f"state  last_check -> {high_water:%Y-%m-%d %H:%M:%S} in {config['state_file']}")
+        else:
+            reason = ("no 'state_file' in the config" if not config["state_file"]
+                      else "no ad in this run had a readable date")
+            sys.stdout.flush()
+            print(f"WARN   --init-state wrote nothing: {reason}", file=sys.stderr)
+        return 0
 
     if config["notify"]:
         # Seed silently the first time: nobody wants a whole search history
         # delivered as notifications.
         seen_path = os.path.join(out_dir, f"{product}-seen.json")
         first_run = not os.path.exists(seen_path)
+        # "mock" swaps the transport only: ids are still recorded and the limit
+        # still applies, so the rest of the pipeline behaves exactly as it will
+        # once a real bot exists.
+        mock_path = (
+            os.path.join(out_dir, f"{product}-notifications.jsonl")
+            if config["notify"] == "mock"
+            else None
+        )
         try:
             sent, held_back = notify(
-                kept, seen_path, dry_run=args.dry_run_notify, seed=first_run
+                kept, seen_path, dry_run=args.dry_run_notify,
+                seed=first_run, mock_path=mock_path,
             )
         except TelegramError as exc:
             sys.stdout.flush()
             print(f"FAIL   telegram: {exc}", file=sys.stderr)
             return 1
+        how = "would send" if args.dry_run_notify else ("mocked" if mock_path else "sent")
         if first_run:
             print(f"notify seeded {len(kept)} ids, sent nothing -- only later arrivals notify")
         else:
-            print(f"notify {'would send' if args.dry_run_notify else 'sent'} {sent} new ad(s)")
+            print(f"notify {how} {sent} new ad(s)")
+            if mock_path and sent:
+                print(f"saved  {mock_path}")
         if held_back:
             sys.stdout.flush()
             print(f"WARN   {held_back} older ad(s) skipped, not queued -- see NOTIFICATION.md", file=sys.stderr)
+
+    # Last, and the order is the point: the marker is what hides these ads from
+    # the next run, so it may only advance once this run has taken responsibility
+    # for them -- delivered, recorded as seen, or knowingly suppressed by the
+    # limit. A refused send returns above with the marker untouched, so the
+    # cutoff re-admits the ads next run and the seen-file keeps the delivered
+    # ones quiet. A dry run records nothing, so it must not move it either.
+    if config["state_file"] and high_water and not args.dry_run_notify:
+        save_last_check(config["state_file"], high_water)
+        print(f"state  last_check -> {high_water:%Y-%m-%d %H:%M:%S} in {config['state_file']}")
 
     if failures:
         sys.stdout.flush()

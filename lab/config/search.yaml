@@ -50,9 +50,13 @@ delivery: true
 # subito's own default is false.
 title_only: true
 
-# Send new ads to Telegram. Credentials come from TELEGRAM_BOT_TOKEN and
-# TELEGRAM_CHAT_ID in the environment -- see lab/docs/NOTIFICATION.md.
-notify: true
+# Send new ads to Telegram: true, false, or "mock".
+#   mock -> write the messages to out/<product>/<product>-notifications.jsonl
+#           instead of sending them. No bot and no credentials needed, and
+#           everything else behaves exactly as it will for real.
+# Credentials come from TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in the
+# environment -- see lab/docs/NOTIFICATION.md.
+notify: mock
 
 # Where last_check is stored. A run rewrites only that file, never this one.
 # Create it with: python3 lab/orchestrator/run_search.py --init-state

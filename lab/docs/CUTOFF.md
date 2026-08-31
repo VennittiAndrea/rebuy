@@ -64,9 +64,10 @@ drop an hour of real ads on the next run. Taking the mark from the data keeps
 the marker and the ads it is compared against in one clock, and the question
 never arises.
 
-The cost is that the newest ad repeats once: it sits exactly at the boundary
-and the comparison keeps it. That is the safe direction, and notifications
-de-duplicate by id anyway.
+The comparison is strict: an ad is kept only if it is **newer** than the marker.
+Since the marker is the newest ad of the previous run, that ad sits exactly on
+the boundary and is dropped -- it was already handled. Keeping it would
+re-present the same listing on every run for as long as it stayed on the page.
 
 If a run finds nothing datable, the marker is left alone rather than advanced
 past ads that were never seen.
@@ -85,9 +86,29 @@ so it advances to the newest ad that existed, not merely the newest one kept.
 merged 35 unique ads · 0 duplicate(s) dropped
 cutoff 23 newer than 2026-08-30 15:38:26 · 12 older, dropped
 filter 6 look like accessories, not the product
-state  last_check -> 2026-08-30 21:38:26
 notify sent 17 new ad(s)
+state  last_check -> 2026-08-30 21:38:26
 ```
+
+## When the marker is written
+
+**Last, after the notification, and only if the run took responsibility for the
+ads.** The marker is what hides an ad from the next run, so moving it early
+means a run can make ads invisible without anyone having been told about them.
+
+| Outcome of the run | Marker |
+|---|---|
+| ads sent, seeded, or suppressed by the limit | advances |
+| notifications turned off | advances -- there is nothing to be responsible for |
+| Telegram refused the send | **held**, and the run exits 1 |
+| `--dry-run-notify` | **held** -- a preview records nothing |
+| `--init-state` | written immediately, then the run stops before notifying |
+
+The refused-send case is the one that matters, and it is why the seen-file and
+the marker are both needed. A send dies at ad 7 of 20: ads 1-6 are already in
+`seen.json`, written one at a time as they went out, and the marker has not
+moved. The next run's cutoff re-admits all 20, the seen-file silences the first
+6, and 7-20 go out. No duplicates, nothing lost.
 
 ## Standalone
 
@@ -99,11 +120,19 @@ python3 lab/src/filtering/cutoff.py ads.json --state s.yaml --init-state
 ## Ads that fail towards being shown
 
 An ad whose `date` cannot be parsed is **kept**, not dropped -- the same
-one-sided bias as the accessory filter. An ad exactly at the marker is kept
-too. Both choices lose a little redundancy rather than risk losing a listing.
+one-sided bias as the accessory filter: with nothing to compare, showing the ad
+beats losing it. Every ad observed so far carries a full timestamp, so this is
+a guard rather than a path that runs.
+
+The boundary is the one place the bias does *not* apply: an ad exactly at the
+marker is dropped, because the marker means "already seen", not "unknown".
 
 ## Tests
 
 `lab/tests/test_cutoff.py`, 24 tests: the marker's failure modes, quoted and
 unquoted YAML timestamps, the boundary, undatable ads, the high-water mark, and
 a two-run cycle proving ads do not come back.
+
+`lab/tests/test_run_search.py`, 5 tests, no network: when the orchestrator
+advances the marker and when it must not -- a refused send, a dry run,
+`--init-state`, and notifications turned off.

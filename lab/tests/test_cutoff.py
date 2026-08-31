@@ -100,10 +100,11 @@ def test_older_ads_are_dropped_and_newer_kept():
     assert [a["date"] for a in dropped] == ["2026-08-30 20:00:00"]
 
 
-def test_an_ad_exactly_at_the_cutoff_is_kept():
-    """Boundary favours showing the ad; the alternative loses one per run."""
+def test_an_ad_exactly_at_the_cutoff_is_dropped():
+    """The marker is the newest ad the last run saw, so an ad at the marker has
+    already been handled; keeping it would re-present it on every run."""
     kept, dropped = drop_older_than([ad("2026-08-30 21:38:26")], WHEN)
-    assert len(kept) == 1 and dropped == []
+    assert kept == [] and len(dropped) == 1
 
 
 @pytest.mark.parametrize("date", ["", None, "not-a-date", "30/08/2026"])
@@ -156,9 +157,9 @@ def test_marker_advances_and_the_same_ads_do_not_come_back(tmp_path):
 
     save_last_check(path, newest_date(first))
     kept, _ = drop_older_than(first, load_last_check(path))
-    assert [a["id"] for a in kept] == ["b"], "only the boundary ad repeats"
+    assert kept == [], "a re-run over the same ads yields nothing"
 
     later = [ad("2026-08-30 15:00:00", id="c")] + first
     kept, dropped = drop_older_than(later, load_last_check(path))
-    assert [a["id"] for a in kept] == ["c", "b"]
-    assert [a["id"] for a in dropped] == ["a"]
+    assert [a["id"] for a in kept] == ["c"]
+    assert [a["id"] for a in dropped] == ["a", "b"]

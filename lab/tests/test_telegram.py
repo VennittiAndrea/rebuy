@@ -211,3 +211,75 @@ def test_dry_run_needs_no_credentials(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
     notify([ad(id="1")], str(tmp_path / "seen.json"), dry_run=True)
     assert "would send" in capsys.readouterr().out
+
+
+# --------------------------------------------------------------------------
+# The mock transport
+# --------------------------------------------------------------------------
+
+
+def read_jsonl(path):
+    with open(path, encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle]
+
+
+def test_mock_needs_no_credentials(tmp_path, monkeypatch):
+    """The whole point: exercise the pipeline before a bot exists."""
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+    log = str(tmp_path / "n.jsonl")
+    sent, _ = notify([ad(id="1")], str(tmp_path / "seen.json"), mock_path=log)
+    assert sent == 1
+    assert len(read_jsonl(log)) == 1
+
+
+def test_mock_records_the_real_payload(tmp_path):
+    log = str(tmp_path / "n.jsonl")
+    notify([ad(id="1")], str(tmp_path / "seen.json"), mock_path=log)
+    record = read_jsonl(log)[0]
+    assert record["transport"] == "mock"
+    payload = record["payload"]
+    assert payload["parse_mode"] == "HTML"
+    assert "iPhone 17 256GB" in payload["text"]
+    assert payload["reply_markup"]["inline_keyboard"][0][0]["url"] == ad()["link"]
+
+
+def test_mock_marks_ads_as_seen_unlike_a_dry_run(tmp_path):
+    """This is the difference that makes it useful: state really advances."""
+    seen = str(tmp_path / "seen.json")
+    log = str(tmp_path / "n.jsonl")
+    notify([ad(id="1")], seen, mock_path=log)
+    assert load_seen(seen) == {"1"}
+
+    notify([ad(id="1")], seen, mock_path=log)
+    assert len(read_jsonl(log)) == 1, "a second run must not re-announce"
+
+
+def test_mock_appends_across_runs(tmp_path):
+    seen = str(tmp_path / "seen.json")
+    log = str(tmp_path / "n.jsonl")
+    notify([ad(id="1")], seen, mock_path=log)
+    notify([ad(id="2"), ad(id="1")], seen, mock_path=log)
+    assert [r["payload"]["chat_id"] for r in read_jsonl(log)] == ["MOCK_CHAT_ID"] * 2
+
+
+def test_mock_obeys_the_limit(tmp_path):
+    log = str(tmp_path / "n.jsonl")
+    ads = [ad(id=str(i)) for i in range(10)]
+    sent, held = notify(ads, str(tmp_path / "seen.json"), limit=3, mock_path=log)
+    assert (sent, held) == (3, 7)
+    assert len(read_jsonl(log)) == 3
+
+
+def test_mock_never_touches_the_network(tmp_path, monkeypatch):
+    def explode(*a, **k):
+        raise AssertionError("the mock must not make an HTTP request")
+
+    monkeypatch.setattr(telegram.requests, "post", explode)
+    notify([ad(id="1")], str(tmp_path / "seen.json"), mock_path=str(tmp_path / "n.jsonl"))
+
+
+def test_mock_creates_its_directory(tmp_path):
+    log = str(tmp_path / "deep" / "nested" / "n.jsonl")
+    notify([ad(id="1")], str(tmp_path / "seen.json"), mock_path=log)
+    assert len(read_jsonl(log)) == 1

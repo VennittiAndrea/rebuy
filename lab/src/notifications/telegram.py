@@ -21,6 +21,7 @@ import json
 import os
 import sys
 import time
+from datetime import datetime
 
 from curl_cffi import requests
 
@@ -95,7 +96,9 @@ def format_message(ad: dict) -> str:
     return "\n".join(lines)
 
 
-def send_ad(ad: dict, token: str, chat_id: str) -> None:
+def build_payload(ad: dict, chat_id: str) -> dict:
+    """Exactly what gets POSTed. The mock writes this, so what it records is
+    the real thing rather than a rendering of it."""
     payload = {
         "chat_id": chat_id,
         "text": format_message(ad),
@@ -108,7 +111,11 @@ def send_ad(ad: dict, token: str, chat_id: str) -> None:
         payload["reply_markup"] = {
             "inline_keyboard": [[{"text": "\U0001f517 Open on subito", "url": ad["link"]}]]
         }
+    return payload
 
+
+def send_ad(ad: dict, token: str, chat_id: str) -> None:
+    payload = build_payload(ad, chat_id)
     response = requests.post(API.format(token=token), json=payload, timeout=20)
     body = response.json() if response.headers.get("content-type", "").startswith("application/json") else {}
     if not body.get("ok"):
@@ -116,6 +123,34 @@ def send_ad(ad: dict, token: str, chat_id: str) -> None:
             f"Telegram refused the message (HTTP {response.status_code}): "
             f"{body.get('description') or response.text[:200]}"
         )
+
+
+def mock_sender(path: str):
+    """A stand-in for Telegram that appends the payload to a JSONL file.
+
+    Unlike a dry run this behaves like the real thing in every other respect --
+    ids are recorded, the limit applies, the state advances -- so the rest of
+    the pipeline can be exercised end to end before a bot exists.
+    """
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+
+    def send(ad: dict) -> None:
+        record = {"sent_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                  "transport": "mock",
+                  "payload": build_payload(ad, "MOCK_CHAT_ID")}
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+        print(f"  mock  {(ad.get('price') or 0):7.0f}  {ad.get('title', '')[:52]}")
+
+    return send
+
+
+def telegram_sender():
+    token, chat_id = credentials()
+    # send_ad is looked up at call time, which keeps it monkeypatchable.
+    return lambda ad: send_ad(ad, token, chat_id)
 
 
 def new_ads(ads: list[dict], seen: set[str]) -> list[dict]:
@@ -130,6 +165,7 @@ def notify(
     dry_run: bool = False,
     limit: int = DEFAULT_LIMIT,
     seed: bool = False,
+    mock_path: str | None = None,
 ) -> tuple[int, int]:
     """Send unseen ads. Returns (sent, held_back).
 
@@ -147,15 +183,15 @@ def notify(
     batch = fresh[-limit:] if held_back else fresh
 
     if not dry_run:
-        token, chat_id = credentials()
+        sender = mock_sender(mock_path) if mock_path else telegram_sender()
 
     for index, ad in enumerate(batch):
         if dry_run:
             print(f"  would send  {(ad.get('price') or 0):7.0f}  {ad.get('title', '')[:52]}")
             continue
-        if index:
+        if index and not mock_path:  # the mock has nothing to rate-limit
             time.sleep(SEND_DELAY)
-        send_ad(ad, token, chat_id)
+        sender(ad)
         # Recorded one at a time: if sending fails halfway, the ads already
         # delivered are not announced again on the next run.
         seen.add(str(ad.get("id")))
@@ -175,6 +211,8 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="print, do not send")
     parser.add_argument("--limit", type=int, default=DEFAULT_LIMIT)
     parser.add_argument("--seed", action="store_true", help="record ids without sending")
+    parser.add_argument("--mock", metavar="PATH",
+                        help="write payloads to PATH instead of Telegram; no bot needed")
     args = parser.parse_args()
 
     with open(args.ads, encoding="utf-8") as handle:
@@ -182,7 +220,7 @@ def main() -> int:
     print(f"read   {args.ads} · {len(ads)} ads")
 
     try:
-        sent, held_back = notify(ads, args.seen, args.dry_run, args.limit, args.seed)
+        sent, held_back = notify(ads, args.seen, args.dry_run, args.limit, args.seed, args.mock)
     except TelegramError as exc:
         print(f"FAIL   {exc}", file=sys.stderr)
         return 1
@@ -190,8 +228,10 @@ def main() -> int:
     if args.seed:
         print(f"       seeded {len(ads)} ids, sent nothing -- only later arrivals notify")
     else:
-        verb = "would send" if args.dry_run else "sent"
+        verb = "would send" if args.dry_run else ("mocked" if args.mock else "sent")
         print(f"       {verb} {sent} · {len(ads) - sent} already seen")
+        if args.mock and sent:
+            print(f"saved  {args.mock}")
     if held_back:
         print(f"WARN   {held_back} older ad(s) skipped by --limit {args.limit}", file=sys.stderr)
     return 0
