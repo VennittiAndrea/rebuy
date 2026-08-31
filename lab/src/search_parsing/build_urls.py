@@ -51,6 +51,9 @@ DEFAULTS = {
     # Telegram notifications. Credentials come from the environment, never
     # from here -- see lab/docs/NOTIFICATION.md.
     "notify": False,
+    # Path to the small file holding `last_check`. Kept out of this config so
+    # a run rewrites only that file -- see lab/docs/CUTOFF.md.
+    "state_file": None,
     "area": ALL_ITALY,
     "reference_price": None,
     "price_min": None,

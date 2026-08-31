@@ -29,6 +29,13 @@ for _step in ("search_parsing", "scraping", "json_parsing", "filtering", "notifi
 
 from build_urls import ConfigError, Search, _slug, build_all, load_config  # noqa: E402
 from fetch_html import check_page, fetch  # noqa: E402
+from cutoff import (  # noqa: E402
+    StateError,
+    drop_older_than,
+    load_last_check,
+    newest_date,
+    save_last_check,
+)
 from filter_ads import AccessoryFilter, VocabularyError, load_vocabulary, split_ads  # noqa: E402
 from merge_ads import merge  # noqa: E402
 from parse_ads import extract_ads  # noqa: E402
@@ -53,6 +60,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", nargs="?", default="lab/config/search.yaml")
     parser.add_argument("--out-dir", default="out")
+    parser.add_argument("--init-state", action="store_true",
+                        help="write the last_check marker from this run and stop")
     parser.add_argument("--dry-run-notify", action="store_true",
                         help="print the notifications instead of sending them")
     parser.add_argument(
@@ -72,6 +81,15 @@ def main() -> int:
     except ConfigError as exc:
         print(f"FAIL   {args.config}: {exc}", file=sys.stderr)
         return 1
+
+    # Checked before any fetching: a missing marker must not cost requests.
+    cutoff = None
+    if config["state_file"] and not args.init_state:
+        try:
+            cutoff = load_last_check(config["state_file"])
+        except StateError as exc:
+            print(f"FAIL   {exc}", file=sys.stderr)
+            return 1
 
     # The product is in the directory name, and in every filename too, so a
     # JSON stays identifiable once it is copied out of its directory.
@@ -109,6 +127,13 @@ def main() -> int:
     merged, duplicates = merge(ad_lists)
     print(f"merged {len(merged)} unique ads · {duplicates} duplicate(s) dropped")
 
+    # Recency before accessories: no point judging a title we already handled.
+    high_water = newest_date(merged)
+    if cutoff is not None:
+        merged, stale = drop_older_than(merged, cutoff)
+        print(f"cutoff {len(merged)} newer than {cutoff:%Y-%m-%d %H:%M:%S}"
+              f" · {len(stale)} older, dropped")
+
     # Accessories last: de-duplicating first means an ad is judged once.
     try:
         vocabulary = load_vocabulary(config["exclude_vocabulary"])
@@ -136,6 +161,12 @@ def main() -> int:
     with open(excluded_path, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(excluded, ensure_ascii=False, indent=2) + "\n")
     print(f"saved  {excluded_path} · {len(excluded)} ads")
+
+    if config["state_file"] and high_water:
+        save_last_check(config["state_file"], high_water)
+        print(f"state  last_check -> {high_water:%Y-%m-%d %H:%M:%S} in {config['state_file']}")
+        if args.init_state:
+            return 0
 
     if config["notify"]:
         # Seed silently the first time: nobody wants a whole search history

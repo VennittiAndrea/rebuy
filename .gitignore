@@ -236,3 +236,4 @@ ads.json
 search_urls.txt
 out/
 *merged.json
+*.state.yaml
