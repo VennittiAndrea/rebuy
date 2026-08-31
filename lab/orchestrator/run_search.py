@@ -166,6 +166,11 @@ def main() -> int:
     # here: notifying about a page nobody has seen yet is the flood the marker
     # is there to prevent.
     if args.init_state:
+        if failures:
+            sys.stdout.flush()
+            print(f"FAIL   --init-state wrote nothing: {', '.join(failures)} failed -- a first"
+                  f" marker set from half a run hides the missing half for good", file=sys.stderr)
+            return 1
         if config["state_file"] and high_water:
             save_last_check(config["state_file"], high_water)
             print(f"state  last_check -> {high_water:%Y-%m-%d %H:%M:%S} in {config['state_file']}")
@@ -214,14 +219,20 @@ def main() -> int:
     # for them -- delivered, recorded as seen, or knowingly suppressed by the
     # limit. A refused send returns above with the marker untouched, so the
     # cutoff re-admits the ads next run and the seen-file keeps the delivered
-    # ones quiet. A dry run records nothing, so it must not move it either.
-    if config["state_file"] and high_water and not args.dry_run_notify:
+    # ones quiet. A dry run records nothing, so it must not move it either, and
+    # a failed search means the run never saw that search's ads at all.
+    if config["state_file"] and high_water and not args.dry_run_notify and not failures:
         save_last_check(config["state_file"], high_water)
         print(f"state  last_check -> {high_water:%Y-%m-%d %H:%M:%S} in {config['state_file']}")
 
     if failures:
         sys.stdout.flush()
-        print(f"WARN   {len(failures)} search(es) failed: {', '.join(failures)}", file=sys.stderr)
+        print(f"FAIL   {len(failures)} of {len(searches)} search(es) failed:"
+              f" {', '.join(failures)} -- reason(s) above", file=sys.stderr)
+        if config["state_file"]:
+            print(f"       last_check held at {cutoff:%Y-%m-%d %H:%M:%S}; rerun when it works."
+                  f" Advancing it would drop whatever the failed search(es) would have returned",
+                  file=sys.stderr)
         return 1
     return 0
 

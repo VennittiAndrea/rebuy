@@ -46,6 +46,7 @@ def lab(tmp_path, monkeypatch):
         'name: iPhone 17\n'
         'notify: "mock"\n'
         "filter_accessories: false\n"
+        "category: [telefonia, informatica]\n"
         f'state_file: "{state}"\n',
         encoding="utf-8",
     )
@@ -59,6 +60,24 @@ def lab(tmp_path, monkeypatch):
             save_last_check(str(state), when)
 
         def notify_with(self, fake):
+            monkeypatch.setattr(run_search, "notify", fake)
+
+        def fail_on(self, category):
+            """One search 403s, the other returns ads -- a partial run."""
+            def fake(search):
+                if search.category == category:
+                    raise RuntimeError("HTTPError: 403")
+                return list(ADS)
+
+            monkeypatch.setattr(run_search, "run_search", fake)
+
+        def record_notified(self):
+            """Capture the ads handed to notify, so a partial run can be shown
+            to still announce what it did find."""
+            def fake(ads, *args, **kwargs):
+                self.calls.append(list(ads))
+                return len(ads), 0
+
             monkeypatch.setattr(run_search, "notify", fake)
 
         def run(self, *flags):
@@ -124,6 +143,37 @@ def test_init_state_writes_the_marker_and_notifies_nothing(lab):
     assert not lab.state_exists
     assert lab.run("--init-state") == 0
     assert lab.marker == NEWEST
+
+
+def test_a_failed_search_holds_the_marker(lab):
+    """A failed search is not a partial success. Its ads are missing from this
+    run, and advancing the marker past them would hide them from the next one
+    too -- the strict cutoff would drop them permanently."""
+    lab.seed_marker()
+    lab.fail_on("informatica")
+
+    assert lab.run() == 1
+    assert lab.marker == BEFORE
+
+
+def test_a_failed_search_still_announces_what_was_found(lab):
+    """Holding the marker does not mean throwing the run away: the ads that were
+    fetched are still announced, and the seen-file stops the retry repeating
+    them once the failed search works again."""
+    lab.seed_marker()
+    lab.fail_on("informatica")
+    lab.record_notified()
+
+    assert lab.run() == 1
+    assert [ad["id"] for ad in lab.calls[0]] == ["b", "a"]
+
+
+def test_init_state_refuses_to_write_from_a_partial_run(lab):
+    """A first marker set from half a run hides the missing half for good."""
+    lab.fail_on("informatica")
+
+    assert lab.run("--init-state") == 1
+    assert not lab.state_exists
 
 
 def test_marker_advances_when_notifications_are_off(tmp_path, monkeypatch, lab):

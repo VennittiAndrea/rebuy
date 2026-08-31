@@ -101,8 +101,35 @@ means a run can make ads invisible without anyone having been told about them.
 | ads sent, seeded, or suppressed by the limit | advances |
 | notifications turned off | advances -- there is nothing to be responsible for |
 | Telegram refused the send | **held**, and the run exits 1 |
+| any search failed to fetch | **held**, and the run exits 1 |
 | `--dry-run-notify` | **held** -- a preview records nothing |
 | `--init-state` | written immediately, then the run stops before notifying |
+| `--init-state` after a failed search | **not written**, and the run exits 1 |
+
+A failed search is not a partial success. If `subito-informatica` 403s while
+`subito-telefonia` works, the run never saw informatica's ads -- advancing the
+marker on telefonia's newest would hide informatica's whole window from the next
+run, and the strict comparison would drop them for good. So any failure holds
+the marker and the run exits 1, naming which search failed and where the marker
+stayed:
+
+```
+  ok   subito-telefonia · 30 ads -> iphone-17-subito-telefonia.json
+FAIL   subito-informatica: HTTPError: 403
+...
+FAIL   1 of 2 search(es) failed: subito-informatica -- reason(s) above
+       last_check held at 2026-08-30 15:38:26; rerun when it works. Advancing it
+       would drop whatever the failed search(es) would have returned
+```
+
+**The ads that *were* found are still announced.** Holding the marker does not
+mean throwing the run away: telefonia's finds go out, their ids go into
+`seen.json`, and the rerun that fixes informatica does not repeat them. Same
+composition as the refused send below.
+
+`--init-state` is the exception that writes nothing at all: there is no previous
+marker to fall back on, so a first marker set from half a run would hide the
+missing half permanently.
 
 The refused-send case is the one that matters, and it is why the seen-file and
 the marker are both needed. A send dies at ad 7 of 20: ads 1-6 are already in
@@ -133,6 +160,7 @@ marker is dropped, because the marker means "already seen", not "unknown".
 unquoted YAML timestamps, the boundary, undatable ads, the high-water mark, and
 a two-run cycle proving ads do not come back.
 
-`lab/tests/test_run_search.py`, 5 tests, no network: when the orchestrator
-advances the marker and when it must not -- a refused send, a dry run,
-`--init-state`, and notifications turned off.
+`lab/tests/test_run_search.py`, 8 tests, no network: when the orchestrator
+advances the marker and when it must not -- a refused send, a failed search, a
+dry run, `--init-state`, and notifications turned off -- plus one proving a
+partial run still announces what it found.
