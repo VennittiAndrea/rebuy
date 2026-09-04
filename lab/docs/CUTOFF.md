@@ -127,6 +127,10 @@ mean throwing the run away: telefonia's finds go out, their ids go into
 `seen.json`, and the rerun that fixes informatica does not repeat them. Same
 composition as the refused send below.
 
+This is also the only time `seen.json` holds anything. It is pruned against the
+marker after every run that advances it, so in steady state it is empty and the
+cutoff does all the work on its own -- see `NOTIFICATION.md`.
+
 `--init-state` is the exception that writes nothing at all: there is no previous
 marker to fall back on, so a first marker set from half a run would hide the
 missing half permanently.
@@ -160,7 +164,8 @@ marker is dropped, because the marker means "already seen", not "unknown".
 unquoted YAML timestamps, the boundary, undatable ads, the high-water mark, and
 a two-run cycle proving ads do not come back.
 
-`lab/tests/test_run_search.py`, 8 tests, no network: when the orchestrator
+`lab/tests/test_run_search.py`, 10 tests, no network: when the orchestrator
 advances the marker and when it must not -- a refused send, a failed search, a
 dry run, `--init-state`, and notifications turned off -- plus one proving a
-partial run still announces what it found.
+partial run still announces what it found, and two on the seen-file it leaves
+behind.

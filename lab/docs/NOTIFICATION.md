@@ -174,6 +174,40 @@ Three behaviours follow from this, all deliberate:
   the next run resumes rather than repeating.
 - **A dry run records nothing**, so it never makes a real ad look already-sent.
 
+### The seen-file is a retry buffer, not a history
+
+It does not grow without limit, because an id is only worth keeping while its ad
+could *still reach the notifier* -- that is, while the ad is newer than
+`last_check`. Once the marker has moved past it, the recency cutoff drops the ad
+before the notifier ever sees it, and the id is dead weight.
+
+```json
+{ "659009160": "2026-08-31 17:51:29" }
+```
+
+Each id maps to its ad's date so the file can answer that question about itself.
+After every run that advances the marker, `prune_seen` drops the entries the
+cutoff now covers:
+
+```
+state  last_check -> 2026-08-31 17:51:29 in lab/config/iphone-17.state.yaml
+prune  47 id(s) the cutoff now covers · 0 kept in iphone-17-seen.json
+```
+
+Zero is the normal result. The marker is set to the newest ad of the run, so
+after a clean run *no* announced ad is newer than it and the file empties. It
+only holds anything when the marker was held -- a refused send, a failed search
+-- and then it holds exactly the ads awaiting the retry. See `CUTOFF.md`.
+
+Two things are never pruned: an ad whose `date` is unreadable, because it passes
+the cutoff on every run and its id is the only thing stopping it being
+re-announced; and nothing at all when the marker did not move.
+
+**Older seen-files are bare lists of ids.** They are read normally -- duplicates
+are still suppressed on the run that reads one -- and cleared by that run's
+prune. Safe, because the scheme that wrote them advanced the marker on every
+run, so all their ads are already behind it.
+
 ## The message
 
 ```
@@ -219,10 +253,11 @@ sharply. If it fires regularly, the run interval is too long.
 
 ## Tests
 
-`lab/tests/test_telegram.py`, 28 tests, no network: escaping, what counts as
-new, the seen-file lifecycle, the limit, dry-run isolation, a mid-run send
-failure leaving delivered ads recorded, and the mock transport -- including one
-test that fails if the mock so much as reaches for `requests.post`.
+`lab/tests/test_telegram.py`, 35 tests, no network: escaping, what counts as
+new, the seen-file lifecycle, pruning and the legacy list format, the limit,
+dry-run isolation, a mid-run send failure leaving delivered ads recorded, and
+the mock transport -- including one test that fails if the mock so much as
+reaches for `requests.post`.
 
 `lab/tests/test_config.py` covers the `notify` key itself. `notify: 1` is
 rejected rather than quietly read as true, which it would be under a plain

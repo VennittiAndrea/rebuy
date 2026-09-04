@@ -31,6 +31,15 @@ API = "https://api.telegram.org/bot{token}/sendMessage"
 # dozen finds should not look like a flood.
 SEND_DELAY = 0.5
 
+# The format subito puts in an ad's `date`. Repeated from cutoff.py rather than
+# imported: this module is runnable on its own, with only its own directory on
+# the path.
+DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+# What an id read back from the pre-dates seen-file format is dated to, so that
+# the first prune clears it. See load_seen.
+LEGACY_DATE = "1970-01-01 00:00:00"
+
 # A safety valve: a widened config or a cleared seen-file could otherwise
 # announce a hundred ads at once. Ads over the limit are marked as seen and
 # skipped, not queued -- the newest are kept, and a backlog of stale finds
@@ -52,23 +61,67 @@ def credentials() -> tuple[str, str]:
     return token, chat_id
 
 
-def load_seen(path: str) -> set[str]:
-    """Ids already announced. A missing file means this is the first run."""
+def load_seen(path: str) -> dict[str, str]:
+    """Ids already announced, each mapped to the date of the ad it came from.
+    A missing file means this is the first run.
+
+    A file written before the format carried dates is a bare list. Its ids are
+    read back dated to the epoch, which makes `prune_seen` drop them on the next
+    run -- safe, because the scheme that wrote them advanced `last_check` on
+    every run, so every one of those ads is already behind the marker.
+    """
     try:
         with open(path, encoding="utf-8") as handle:
-            return set(json.load(handle))
+            raw = json.load(handle)
     except FileNotFoundError:
-        return set()
-    except (ValueError, TypeError) as exc:
-        raise TelegramError(f"{path}: not a readable list of ids ({exc})")
+        return {}
+    except ValueError as exc:
+        raise TelegramError(f"{path}: not readable JSON ({exc})")
+
+    if isinstance(raw, list):
+        return {str(id_): LEGACY_DATE for id_ in raw}
+    if isinstance(raw, dict):
+        return {str(id_): str(date or "") for id_, date in raw.items()}
+    raise TelegramError(f"{path}: expected a mapping of id to date, not {type(raw).__name__}")
 
 
-def save_seen(path: str, ids: set[str]) -> None:
+def save_seen(path: str, seen: dict[str, str]) -> None:
     directory = os.path.dirname(path)
     if directory:
         os.makedirs(directory, exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
-        handle.write(json.dumps(sorted(ids), indent=2) + "\n")
+        handle.write(json.dumps(dict(sorted(seen.items())), indent=2) + "\n")
+
+
+def dates_of(ads: list[dict]) -> dict[str, str]:
+    """The id -> date mapping the seen-file records, so it can be pruned later."""
+    return {str(ad.get("id")): (ad.get("date") or "") for ad in ads}
+
+
+def prune_seen(path: str, marker: datetime) -> tuple[int, int]:
+    """Drop the ids the recency cutoff now handles by itself. Returns
+    (kept, dropped).
+
+    An id earns its place here only while its ad could still reach the notifier
+    -- that is, while the ad is newer than `last_check`. Once the marker has
+    moved past it, the cutoff drops the ad first and the id is dead weight. A
+    run that advances the marker to the newest ad it saw therefore leaves
+    nothing to keep, which is what stops this file growing without limit.
+
+    An entry with no recorded date is kept: an ad whose `date` is unreadable
+    passes the cutoff on every run, so its id is the only thing standing between
+    it and being announced again.
+    """
+    seen = load_seen(path)
+    if not seen:
+        return 0, 0
+    # Both sides are fixed-width '%Y-%m-%d %H:%M:%S', so lexical order is
+    # chronological order and this needs no parsing.
+    stamp = marker.strftime(DATE_FORMAT)
+    kept = {id_: date for id_, date in seen.items() if not date or date > stamp}
+    if len(kept) != len(seen):
+        save_seen(path, kept)
+    return len(kept), len(seen) - len(kept)
 
 
 def format_message(ad: dict) -> str:
@@ -176,7 +229,7 @@ def notify(
     fresh = new_ads(ads, seen)
 
     if seed or not fresh:
-        save_seen(seen_path, seen | {str(ad.get("id")) for ad in ads})
+        save_seen(seen_path, {**seen, **dates_of(ads)})
         return 0, 0
 
     held_back = max(0, len(fresh) - limit)
@@ -194,13 +247,13 @@ def notify(
         sender(ad)
         # Recorded one at a time: if sending fails halfway, the ads already
         # delivered are not announced again on the next run.
-        seen.add(str(ad.get("id")))
+        seen[str(ad.get("id"))] = ad.get("date") or ""
         save_seen(seen_path, seen)
 
     if dry_run:
         return len(batch), held_back
 
-    save_seen(seen_path, seen | {str(ad.get("id")) for ad in ads})
+    save_seen(seen_path, {**seen, **dates_of(ads)})
     return len(batch), held_back
 
 

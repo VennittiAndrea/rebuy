@@ -21,6 +21,7 @@ _ORCHESTRATOR = os.path.join(
 sys.path.insert(0, _ORCHESTRATOR)
 
 import run_search  # noqa: E402
+import telegram  # noqa: E402
 
 from datetime import datetime  # noqa: E402
 
@@ -88,6 +89,11 @@ def lab(tmp_path, monkeypatch):
             )
             return run_search.main()
 
+        def real_notify(self):
+            """Use the notifier itself, over the mock transport the config asks
+            for -- needed whenever a test looks at the seen-file."""
+            monkeypatch.setattr(run_search, "notify", telegram.notify)
+
         @property
         def marker(self):
             return load_last_check(str(state))
@@ -95,6 +101,11 @@ def lab(tmp_path, monkeypatch):
         @property
         def state_exists(self):
             return state.exists()
+
+        @property
+        def seen(self):
+            path = tmp_path / "out" / "iphone-17" / "iphone-17-seen.json"
+            return telegram.load_seen(str(path))
 
     lab = Lab()
     lab.calls = []
@@ -174,6 +185,30 @@ def test_init_state_refuses_to_write_from_a_partial_run(lab):
 
     assert lab.run("--init-state") == 1
     assert not lab.state_exists
+
+
+def test_a_clean_run_leaves_the_seen_file_empty(lab):
+    """The seen-file is a retry buffer, not a history. Once the marker has moved
+    to the newest ad, the cutoff suppresses every announced ad by itself and
+    there is nothing left worth remembering -- which is what bounds the file."""
+    lab.seed_marker()
+    lab.real_notify()
+
+    assert lab.run() == 0
+    assert lab.marker == NEWEST
+    assert lab.seen == {}
+
+
+def test_a_held_marker_keeps_the_seen_file(lab):
+    """The mirror image: when the marker cannot move, the ids are the only thing
+    stopping the retry re-announcing what already went out."""
+    lab.seed_marker()
+    lab.real_notify()
+    lab.fail_on("informatica")
+
+    assert lab.run() == 1
+    assert lab.marker == BEFORE
+    assert set(lab.seen) == {"a", "b"}
 
 
 def test_marker_advances_when_notifications_are_off(tmp_path, monkeypatch, lab):

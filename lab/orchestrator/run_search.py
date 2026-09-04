@@ -39,7 +39,7 @@ from cutoff import (  # noqa: E402
 from filter_ads import AccessoryFilter, VocabularyError, load_vocabulary, split_ads  # noqa: E402
 from merge_ads import merge  # noqa: E402
 from parse_ads import extract_ads  # noqa: E402
-from telegram import TelegramError, notify  # noqa: E402
+from telegram import TelegramError, notify, prune_seen  # noqa: E402
 from curl_cffi.requests.exceptions import RequestException  # noqa: E402
 
 
@@ -181,10 +181,10 @@ def main() -> int:
             print(f"WARN   --init-state wrote nothing: {reason}", file=sys.stderr)
         return 0
 
+    seen_path = os.path.join(out_dir, f"{product}-seen.json")
     if config["notify"]:
         # Seed silently the first time: nobody wants a whole search history
         # delivered as notifications.
-        seen_path = os.path.join(out_dir, f"{product}-seen.json")
         first_run = not os.path.exists(seen_path)
         # "mock" swaps the transport only: ids are still recorded and the limit
         # still applies, so the rest of the pipeline behaves exactly as it will
@@ -224,6 +224,14 @@ def main() -> int:
     if config["state_file"] and high_water and not args.dry_run_notify and not failures:
         save_last_check(config["state_file"], high_water)
         print(f"state  last_check -> {high_water:%Y-%m-%d %H:%M:%S} in {config['state_file']}")
+        # Only once the marker has actually moved: every id it now covers is
+        # dead weight in the seen-file, which is what keeps that file from
+        # growing for ever. Held marker, nothing pruned -- those ids are the
+        # retry set.
+        remaining, pruned = prune_seen(seen_path, high_water)
+        if pruned:
+            print(f"prune  {pruned} id(s) the cutoff now covers · "
+                  f"{remaining} kept in {os.path.basename(seen_path)}")
 
     if failures:
         sys.stdout.flush()

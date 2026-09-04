@@ -5,6 +5,7 @@ observe what would have been sent.
 """
 
 import json
+from datetime import datetime
 
 import pytest
 import telegram
@@ -15,6 +16,7 @@ from telegram import (
     load_seen,
     new_ads,
     notify,
+    prune_seen,
     save_seen,
 )
 
@@ -97,20 +99,102 @@ def test_new_ads_sends_oldest_first():
 
 def test_seen_ids_survive_a_roundtrip(tmp_path):
     path = str(tmp_path / "seen.json")
-    save_seen(path, {"b", "a"})
-    assert load_seen(path) == {"a", "b"}
-    assert json.loads(open(path, encoding="utf-8").read()) == ["a", "b"]  # sorted, diffable
+    save_seen(path, {"b": "2026-08-30 12:00:00", "a": "2026-08-30 10:00:00"})
+    assert load_seen(path) == {"a": "2026-08-30 10:00:00", "b": "2026-08-30 12:00:00"}
+    # An id maps to its ad's date so prune_seen can tell which are still needed.
+    assert json.loads(open(path, encoding="utf-8").read()) == {
+        "a": "2026-08-30 10:00:00", "b": "2026-08-30 12:00:00"
+    }
+    assert list(json.loads(open(path, encoding="utf-8").read())) == ["a", "b"]  # sorted, diffable
 
 
 def test_missing_seen_file_is_a_first_run_not_an_error(tmp_path):
-    assert load_seen(str(tmp_path / "nope.json")) == set()
+    assert load_seen(str(tmp_path / "nope.json")) == {}
 
 
 def test_corrupt_seen_file_is_an_error(tmp_path):
     path = tmp_path / "seen.json"
     path.write_text("not json", encoding="utf-8")
-    with pytest.raises(TelegramError, match="not a readable list of ids"):
+    with pytest.raises(TelegramError, match="not readable JSON"):
         load_seen(str(path))
+
+
+# --------------------------------------------------------------------------
+# Pruning -- what stops the seen-file growing without limit
+# --------------------------------------------------------------------------
+
+MARKER = datetime(2026, 8, 30, 12, 0, 0)
+
+
+def test_pruning_drops_the_ids_the_cutoff_now_covers(tmp_path):
+    """An id is worth keeping only while its ad could still reach the notifier.
+    Once the marker is past it, the cutoff drops the ad first."""
+    path = str(tmp_path / "seen.json")
+    save_seen(path, {"old": "2026-08-30 09:00:00", "new": "2026-08-30 15:00:00"})
+
+    kept, dropped = prune_seen(path, MARKER)
+
+    assert (kept, dropped) == (1, 1)
+    assert set(load_seen(path)) == {"new"}
+
+
+def test_an_ad_at_the_marker_is_pruned(tmp_path):
+    """Same boundary as the cutoff: at the marker means already handled."""
+    path = str(tmp_path / "seen.json")
+    save_seen(path, {"boundary": "2026-08-30 12:00:00"})
+
+    assert prune_seen(path, MARKER) == (0, 1)
+    assert load_seen(path) == {}
+
+
+def test_a_clean_run_leaves_nothing_to_keep(tmp_path):
+    """The point of the policy: the marker is the newest ad seen, so after a run
+    that advances it no announced ad can still pass the cutoff."""
+    ads = {"a": "2026-08-30 10:00:00", "b": "2026-08-30 11:00:00",
+           "c": "2026-08-30 12:00:00"}
+    path = str(tmp_path / "seen.json")
+    save_seen(path, ads)
+
+    newest = datetime(2026, 8, 30, 12, 0, 0)  # what save_last_check would record
+    assert prune_seen(path, newest) == (0, 3)
+    assert load_seen(path) == {}
+
+
+def test_an_undatable_ad_is_never_pruned(tmp_path):
+    """It passes the cutoff on every run, so its id is the only thing stopping
+    it being announced again."""
+    path = str(tmp_path / "seen.json")
+    save_seen(path, {"nodate": "", "old": "2026-08-30 09:00:00"})
+
+    assert prune_seen(path, MARKER) == (1, 1)
+    assert set(load_seen(path)) == {"nodate"}
+
+
+def test_pruning_a_missing_file_is_not_an_error(tmp_path):
+    assert prune_seen(str(tmp_path / "nope.json"), MARKER) == (0, 0)
+
+
+def test_the_file_is_left_alone_when_nothing_is_prunable(tmp_path):
+    path = tmp_path / "seen.json"
+    save_seen(str(path), {"new": "2026-08-30 15:00:00"})
+    before = path.stat().st_mtime_ns
+
+    assert prune_seen(str(path), MARKER) == (1, 0)
+    assert path.stat().st_mtime_ns == before, "no rewrite when there is nothing to drop"
+
+
+def test_a_legacy_list_file_is_read_and_then_cleared(tmp_path):
+    """Files written before the format carried dates are bare lists. The scheme
+    that wrote them advanced the marker every run, so those ads are all behind
+    it -- they still suppress a duplicate on the run that reads them, then go."""
+    path = tmp_path / "seen.json"
+    path.write_text(json.dumps(["653223217", "659009160"]), encoding="utf-8")
+
+    assert set(load_seen(str(path))) == {"653223217", "659009160"}
+    assert new_ads([ad(id="659009160")], load_seen(str(path))) == []
+
+    assert prune_seen(str(path), MARKER) == (0, 2)
+    assert load_seen(str(path)) == {}
 
 
 # --------------------------------------------------------------------------
@@ -122,7 +206,7 @@ def test_first_run_seeds_and_sends_nothing(tmp_path, sent):
     path = str(tmp_path / "seen.json")
     count, held = notify([ad(id="1"), ad(id="2")], path, seed=True)
     assert (count, held, sent) == (0, 0, [])
-    assert load_seen(path) == {"1", "2"}
+    assert set(load_seen(path)) == {"1", "2"}
 
 
 def test_only_new_ads_are_sent(tmp_path, sent):
@@ -166,7 +250,7 @@ def test_dry_run_sends_nothing_and_records_nothing(tmp_path, sent, capsys):
     count, _ = notify([ad(id="1")], path, dry_run=True)
     assert count == 1 and sent == []
     assert "would send" in capsys.readouterr().out
-    assert load_seen(path) == set(), "a dry run must not mark ads as announced"
+    assert load_seen(path) == {}, "a dry run must not mark ads as announced"
 
 
 def test_a_failure_partway_keeps_what_was_already_delivered(tmp_path, monkeypatch):
@@ -188,7 +272,7 @@ def test_a_failure_partway_keeps_what_was_already_delivered(tmp_path, monkeypatc
         notify([ad(id="2"), ad(id="1")], path)
 
     assert delivered == ["1"]
-    assert load_seen(path) == {"1"}
+    assert set(load_seen(path)) == {"1"}
 
 
 # --------------------------------------------------------------------------
@@ -249,7 +333,7 @@ def test_mock_marks_ads_as_seen_unlike_a_dry_run(tmp_path):
     seen = str(tmp_path / "seen.json")
     log = str(tmp_path / "n.jsonl")
     notify([ad(id="1")], seen, mock_path=log)
-    assert load_seen(seen) == {"1"}
+    assert set(load_seen(seen)) == {"1"}
 
     notify([ad(id="1")], seen, mock_path=log)
     assert len(read_jsonl(log)) == 1, "a second run must not re-announce"
