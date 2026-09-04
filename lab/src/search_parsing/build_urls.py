@@ -46,6 +46,11 @@ DEFAULTS = {
     # Accessory filtering. The vocabulary itself lives in its own file --
     # see lab/config/accessories.yaml and lab/docs/FILTERING.md.
     "filter_accessories": True,
+    # Fetch each surviving ad's own page and keep only those whose text
+    # contains `keywords` -- one request per ad, so it is off by default.
+    "filter_content": False,
+    # false -- one keyword is enough; true -- every keyword must appear.
+    "content_match_all": False,
     # Path to an alternative accessory vocabulary; None uses the default file.
     "exclude_vocabulary": None,
     # Telegram notifications: true, false, or "mock" to write the messages to
@@ -110,6 +115,11 @@ def load_config(path: str) -> dict:
     # so `notify: 1` would otherwise slip through as a boolean.
     if not (isinstance(config["notify"], bool) or config["notify"] == "mock"):
         raise ConfigError(f"'notify' must be true, false or \"mock\", not {config['notify']!r}")
+    # isinstance, for the same reason as `notify`: Python counts 1 as True.
+    if not isinstance(config["content_match_all"], bool):
+        raise ConfigError(
+            f"'content_match_all' must be true or false, not {config['content_match_all']!r}"
+        )
     for key in ("website", "category", "keywords"):
         config[key] = _as_list(config[key], key)
     return config
@@ -189,11 +199,14 @@ def build_all(config: dict) -> tuple[list[Search], list[str]]:
             "price bounds ignored: subito offers no price filter under "
             "'Tutte le categorie' -- set 'category' to use them"
         )
-    if config["keywords"]:
+    if config["keywords"] and not config["filter_content"]:
         warnings.append(
-            f"keywords are not part of the URL ({', '.join(config['keywords'])}) -- "
-            "subito's q= is a single AND query; they are for filtering after the fetch"
+            f"keywords are ignored ({', '.join(config['keywords'])}) -- they are not part of"
+            " the URL, and 'filter_content' is false. Set it to search each ad's own page"
         )
+    if config["filter_content"] and not config["keywords"]:
+        warnings.append("'filter_content' is on but 'keywords' is empty -- nothing to match, "
+                        "every ad is kept")
 
     searches = [
         Search(site, category, BUILDERS[site](config, category, area))

@@ -102,6 +102,53 @@ def lab(tmp_path, monkeypatch):
         def state_exists(self):
             return state.exists()
 
+        def with_content(self, keywords, pages, ads, match_all=None):
+            """Turn on content filtering and serve canned ad pages.
+
+            A link missing from `pages` comes back 410, which is what subito
+            returns for an ad that has already gone.
+            """
+            config.write_text(
+                config.read_text(encoding="utf-8")
+                + "filter_content: true\n"
+                + f"keywords: [{', '.join(keywords)}]\n"
+                + ("" if match_all is None else f"content_match_all: {str(match_all).lower()}\n"),
+                encoding="utf-8",
+            )
+            monkeypatch.setattr(run_search, "run_search", lambda search: list(ads))
+
+            class Response:
+                def __init__(self, body):
+                    self.status_code = 200 if body is not None else 410
+                    self.text = (
+                        f'<meta property="og:description" content="{body}"/>'
+                        if body is not None else "gone"
+                    )
+
+            monkeypatch.setattr(run_search, "fetch", lambda link: Response(pages.get(link)))
+
+        def with_keywords_only(self, keywords):
+            """Keywords set but `filter_content` left off -- the shape the
+            shipped config had before this step existed."""
+            config.write_text(
+                config.read_text(encoding="utf-8")
+                + f"keywords: [{', '.join(keywords)}]\n",
+                encoding="utf-8",
+            )
+
+        def forbid_fetching(self):
+            def explode(link):
+                raise AssertionError("no ad page may be fetched here")
+
+            monkeypatch.setattr(run_search, "fetch", explode)
+
+        def content_json(self):
+            import json
+            path = tmp_path / "out" / "iphone-17" / "iphone-17-content.json"
+            if not path.exists():
+                return None
+            return json.loads(path.read_text(encoding="utf-8"))
+
         @property
         def seen(self):
             path = tmp_path / "out" / "iphone-17" / "iphone-17-seen.json"
@@ -224,3 +271,99 @@ def test_marker_advances_when_notifications_are_off(tmp_path, monkeypatch, lab):
 
     assert lab.run() == 0
     assert lab.marker == NEWEST
+
+
+# --------------------------------------------------------------------------
+# The content filter, and what it must not do to the marker
+# --------------------------------------------------------------------------
+
+LINKED = [
+    {"id": "b", "title": "iPhone 17", "date": "2026-08-30 12:00:00", "price": 900.0, "link": "b"},
+    {"id": "a", "title": "iPhone 17", "date": "2026-08-30 11:00:00", "price": 800.0, "link": "a"},
+]
+
+
+def test_marker_advances_even_when_content_filtering_drops_every_ad(lab):
+    """The ads were seen and judged, just not wanted. Holding the marker would
+    re-fetch and re-judge them on every future run, for ever."""
+    lab.seed_marker()
+    lab.with_content(["garanzia"], {"a": "niente di che", "b": "come nuovo"}, LINKED)
+    assert lab.run() == 0
+    assert lab.marker == NEWEST
+    assert lab.content_json() == []
+
+
+def test_only_matching_ads_reach_the_notifier(lab):
+    lab.seed_marker()
+    lab.record_notified()
+    lab.with_content(["garanzia"], {"a": "con garanzia 24 mesi", "b": "come nuovo"}, LINKED)
+    assert lab.run() == 0
+    assert [x["id"] for x in lab.calls[-1]] == ["a"]
+
+
+def test_content_match_all_true_from_the_config(lab):
+    lab.seed_marker()
+    lab.record_notified()
+    lab.with_content(
+        ["garanzia", "fattura"],
+        {"a": "con garanzia e fattura", "b": "con garanzia soltanto"},
+        LINKED, match_all=True,
+    )
+    assert lab.run() == 0
+    assert [x["id"] for x in lab.calls[-1]] == ["a"]
+
+
+def test_content_match_all_false_from_the_config(lab):
+    lab.seed_marker()
+    lab.record_notified()
+    lab.with_content(
+        ["garanzia", "fattura"],
+        {"a": "con garanzia e fattura", "b": "con garanzia soltanto"},
+        LINKED, match_all=False,
+    )
+    assert lab.run() == 0
+    assert sorted(x["id"] for x in lab.calls[-1]) == ["a", "b"]
+
+
+def test_match_any_is_the_default(lab):
+    lab.seed_marker()
+    lab.record_notified()
+    lab.with_content(
+        ["garanzia", "fattura"],
+        {"a": "con garanzia e fattura", "b": "con garanzia soltanto"},
+        LINKED,
+    )
+    assert lab.run() == 0
+    assert sorted(x["id"] for x in lab.calls[-1]) == ["a", "b"]
+
+
+def test_a_gone_ad_page_keeps_the_ad(lab):
+    """410 means the listing vanished between the search and the check. That is
+    not evidence the ad lacked the keyword, so it is kept and flagged."""
+    lab.seed_marker()
+    lab.record_notified()
+    lab.with_content(["garanzia"], {"a": "con garanzia"}, LINKED)  # "b" is missing -> 410
+    assert lab.run() == 0
+    assert sorted(x["id"] for x in lab.calls[-1]) == ["a", "b"]
+
+
+def test_content_filter_is_off_by_default_and_fetches_nothing(lab):
+    lab.seed_marker()
+    lab.record_notified()
+    lab.forbid_fetching()
+    assert lab.run() == 0
+    assert len(lab.calls[-1]) == 2
+    assert lab.content_json() is None, "no content.json without the filter"
+
+
+def test_keywords_alone_do_not_turn_the_filter_on(lab):
+    """`filter_content` is the switch, not the presence of keywords -- otherwise
+    a config written before this step existed would start spending a request
+    per ad without being asked."""
+    lab.seed_marker()
+    lab.record_notified()
+    lab.with_keywords_only(["garanzia"])
+    lab.forbid_fetching()
+    assert lab.run() == 0
+    assert len(lab.calls[-1]) == 2
+    assert lab.content_json() is None

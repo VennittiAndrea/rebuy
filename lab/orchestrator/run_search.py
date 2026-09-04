@@ -36,6 +36,7 @@ from cutoff import (  # noqa: E402
     newest_date,
     save_last_check,
 )
+from content_filter import extract_text, filter_by_content  # noqa: E402
 from filter_ads import AccessoryFilter, VocabularyError, load_vocabulary, split_ads  # noqa: E402
 from merge_ads import merge  # noqa: E402
 from parse_ads import extract_ads  # noqa: E402
@@ -180,6 +181,34 @@ def main() -> int:
             sys.stdout.flush()
             print(f"WARN   --init-state wrote nothing: {reason}", file=sys.stderr)
         return 0
+
+    # Content filtering last, and only here: it costs a request per ad, so it
+    # must see the smallest set -- after the cutoff and after the accessories.
+    if config["filter_content"] and config["keywords"] and kept:
+        def fetch_text(link):
+            response = fetch(link)
+            # 410 means the ad is already gone; treat it as unreadable rather
+            # than as evidence, and let the ad through to be judged by a human.
+            return extract_text(response.text) if response.status_code == 200 else None
+
+        print(f"content fetching {len(kept)} ad page(s) for"
+              f" {'all' if config['content_match_all'] else 'any'} of:"
+              f" {', '.join(config['keywords'])}")
+        kept, unmatched, unreadable = filter_by_content(
+            kept, config["keywords"], config["content_match_all"], fetch_text, args.delay
+        )
+        for ad in unmatched:
+            print(f"  drop {(ad.get('price') or 0):7.0f}  {ad.get('title', '')[:56]}")
+        print(f"content {len(kept)} kept · {len(unmatched)} without the keyword(s)")
+        if unreadable:
+            sys.stdout.flush()
+            print(f"WARN   {len(unreadable)} ad page(s) unreadable -- kept, since a page that"
+                  f" cannot be read is not evidence against the ad", file=sys.stderr)
+
+        content_path = os.path.join(out_dir, f"{product}-content.json")
+        with open(content_path, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(kept, ensure_ascii=False, indent=2) + "\n")
+        print(f"saved  {content_path} · {len(kept)} ads")
 
     seen_path = os.path.join(out_dir, f"{product}-seen.json")
     if config["notify"]:

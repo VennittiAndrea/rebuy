@@ -14,12 +14,19 @@ category:
   - telefonia
   - informatica
 
-# Not part of the URL: subito's q= is a single AND query, so adding these
-# would narrow it to ads containing every word. Carried here for the
-# filtering step that runs after the ads are parsed.
+# Words to look for in the ad's own page, not in the URL: subito's q= is a
+# single AND query, so putting these there would return almost nothing.
 keywords:
   - garanzia
   - perfetto
+
+# Fetch each surviving ad's page and keep only those whose title or body
+# contains the keywords above. Costs one request per ad, so it is opt-in and
+# runs last, on the few ads left after the cutoff.
+filter_content: true
+
+# false -> at least one keyword must appear; true -> every one of them.
+content_match_all: false
 
 # Drop ads selling an accessory *for* the product ("Cover per iPhone 17")
 # rather than the product. Set false to keep everything.
