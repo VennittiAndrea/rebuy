@@ -226,6 +226,7 @@ __marimo__/
 .claude/backups
 .claude/CLAUDE.md
 .claude/settings.json
+.claude/tmp
 
 .claude/local
 
@@ -238,3 +239,7 @@ out/
 *merged.json
 *.state.yaml
 *.jsonl
+
+# run-owned state: the last_check marker and the seen-file. Local to a checkout,
+# never shared -- one machine's notification history is not another's.
+lab/state/

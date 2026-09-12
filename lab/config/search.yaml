@@ -66,5 +66,7 @@ title_only: true
 notify: mock
 
 # Where last_check is stored. A run rewrites only that file, never this one.
+# It lives in lab/state/ with the seen-file, next to the other state a run
+# reads back from itself -- see lab/docs/CUTOFF.md.
 # Create it with: python3 lab/orchestrator/run_search.py --init-state
-state_file: lab/config/iphone-17.state.yaml
+state_file: lab/state/iphone-17.state.yaml

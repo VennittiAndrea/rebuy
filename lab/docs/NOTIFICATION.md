@@ -68,7 +68,7 @@ export TELEGRAM_CHAT_ID=987654321
 
 ```
 python3 lab/src/notifications/telegram.py out/iphone-17/iphone-17-merged.json \
-    --seen out/iphone-17/iphone-17-seen.json --dry-run
+    --seen lab/state/iphone-17-seen.json --dry-run
 ```
 
 `--dry-run` prints what would go out and needs no credentials, so it also
@@ -160,7 +160,7 @@ of sending them.
 ## Only new ads, and what that costs
 
 Every ad has a stable `id` (the number at the end of its URL). The ids already
-announced are kept in `out/<product>/<product>-seen.json`, so a pipeline run on
+announced are kept in `lab/state/<product>-seen.json`, so a pipeline run on
 a schedule announces each listing exactly once. Without that, every run would
 repost all 26 ads and the notifications would stop being read within a day.
 
@@ -190,7 +190,7 @@ After every run that advances the marker, `prune_seen` drops the entries the
 cutoff now covers:
 
 ```
-state  last_check -> 2026-08-31 17:51:29 in lab/config/iphone-17.state.yaml
+state  last_check -> 2026-08-31 17:51:29 in lab/state/iphone-17.state.yaml
 prune  47 id(s) the cutoff now covers · 0 kept in iphone-17-seen.json
 ```
 

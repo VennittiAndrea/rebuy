@@ -85,7 +85,7 @@ def lab(tmp_path, monkeypatch):
             monkeypatch.setattr(
                 sys, "argv",
                 ["run_search.py", str(config), "--out-dir", str(tmp_path / "out"),
-                 "--delay", "0", *flags],
+                 "--state-dir", str(tmp_path / "state"), "--delay", "0", *flags],
             )
             return run_search.main()
 
@@ -151,8 +151,16 @@ def lab(tmp_path, monkeypatch):
 
         @property
         def seen(self):
-            path = tmp_path / "out" / "iphone-17" / "iphone-17-seen.json"
+            path = tmp_path / "state" / "iphone-17-seen.json"
             return telegram.load_seen(str(path))
+
+        @property
+        def out_dir_files(self):
+            """What a run leaves in --out-dir. All of it is derived: the
+            seen-file must not be here, or wiping out/ would silently change
+            what the next run announces."""
+            out = tmp_path / "out" / "iphone-17"
+            return sorted(p.name for p in out.iterdir()) if out.exists() else []
 
     lab = Lab()
     lab.calls = []
@@ -256,6 +264,19 @@ def test_a_held_marker_keeps_the_seen_file(lab):
     assert lab.run() == 1
     assert lab.marker == BEFORE
     assert set(lab.seen) == {"a", "b"}
+
+
+def test_the_seen_file_is_not_in_the_output_directory(lab):
+    """out/ is meant to be deletable -- every file in it is rebuilt by the next
+    run. The seen-file is not: absent, it re-seeds silently and announces
+    nothing, so `rm -rf out/` would quietly cost a run's notifications."""
+    lab.seed_marker()
+    lab.real_notify()
+    lab.fail_on("informatica")  # hold the marker, so the ids survive the prune
+
+    assert lab.run() == 1
+    assert set(lab.seen) == {"a", "b"}
+    assert not any("seen" in name for name in lab.out_dir_files), lab.out_dir_files
 
 
 def test_marker_advances_when_notifications_are_off(tmp_path, monkeypatch, lab):

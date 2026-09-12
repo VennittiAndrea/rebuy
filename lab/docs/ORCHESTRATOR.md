@@ -34,6 +34,12 @@ out/iphone-17/
 dropped, written even when empty so a wrongly removed ad can be found rather
 than guessed at.
 
+Everything under `--out-dir` is derived, and that is the contract: delete the
+directory and the next run rebuilds all of it. What the run reads back from
+itself -- the `last_check` marker and the seen-file -- goes to `--state-dir`
+(default `lab/state`) instead, so wiping `out/` never changes what the next run
+announces. See `CUTOFF.md`.
+
 Every filename is `<product>-<site>-<category>.json`, so a JSON stays
 identifiable once it is copied out of its directory -- the product is not left
 implicit in the path. A result can therefore be traced back to the exact query

@@ -12,7 +12,7 @@ edit made while it was working. The search config only points at it:
 
 ```yaml
 # lab/config/search.yaml
-state_file: lab/config/iphone-17.state.yaml
+state_file: lab/state/iphone-17.state.yaml
 ```
 
 And that file holds nothing else:
@@ -27,13 +27,34 @@ last_check: "2026-08-30 21:38:26"
 One file per search. It is machine-owned: anything you write in it beyond the
 marker is lost on the next run, which is why the two are separate.
 
-`*.state.yaml` is gitignored -- it is state, not configuration.
+### ...in `lab/state/`, with the seen-file
+
+`lab/state/` holds what a run **reads back from itself** -- the marker and the
+seen-file, the two halves of one mechanism, pruned against each other after
+every run that advances the marker. They belong together and they belong outside
+both of the directories around them:
+
+| | written by | read by | safe to delete |
+|---|---|---|---|
+| `lab/config/` | you | the run | no -- it is the search |
+| `lab/state/` | the run | the run | no -- see below |
+| `out/` | the run | you | yes, the next run rebuilds it |
+
+Not in `lab/config/`, because a run rewrites it and would trample comments you
+were editing. Not in `out/`, because everything there is derived and `rm -rf out/`
+has to stay harmless -- state living in a directory you are invited to wipe is a
+trap. Deleting `lab/state/` is recoverable but not free: the run refuses to start
+without a marker, and a missing seen-file re-seeds silently and announces nothing
+that run.
+
+The whole directory is gitignored. It is state, not configuration, and one
+machine's notification history is not another's.
 
 ## No marker, no run
 
 ```
 $ python3 lab/orchestrator/run_search.py lab/config/search.yaml
-FAIL   lab/config/iphone-17.state.yaml not found -- run with --init-state to create it
+FAIL   lab/state/iphone-17.state.yaml not found -- run with --init-state to create it
 ```
 
 This is deliberate. Without a marker every ad on the page looks new, which is
@@ -46,7 +67,7 @@ Create it with a full run that stops before notifying:
 $ python3 lab/orchestrator/run_search.py lab/config/search.yaml --init-state
 merged 35 unique ads · 0 duplicate(s) dropped
 saved  out/iphone-17/iphone-17-merged.json · 26 ads
-state  last_check -> 2026-08-30 21:38:26 in lab/config/iphone-17.state.yaml
+state  last_check -> 2026-08-30 21:38:26 in lab/state/iphone-17.state.yaml
 ```
 
 Leaving `state_file` out of the config turns the whole mechanism off and the

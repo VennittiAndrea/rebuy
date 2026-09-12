@@ -8,11 +8,17 @@ produced it, and the merge step combines them into merged.json.
         iphone-17-subito-informatica.json
         iphone-17-merged.json
 
+Two directories, and the difference matters: `--out-dir` holds what the run
+produces for you to read, and is safe to delete -- the next run rebuilds it.
+`--state-dir` holds what the run reads back from itself, the seen-file and the
+`last_check` marker; deleting that changes the next run's behaviour.
+
 A search that fails does not stop the others: the run continues, says which
 ones failed at the end, and exits non-zero.
 
 Usage:
-    python3 run_search.py [lab/config/search.yaml] [--out-dir out] [--delay 2.0]
+    python3 run_search.py [lab/config/search.yaml] [--out-dir out]
+                          [--state-dir lab/state] [--delay 2.0]
 """
 
 import argparse
@@ -61,6 +67,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", nargs="?", default="lab/config/search.yaml")
     parser.add_argument("--out-dir", default="out")
+    parser.add_argument("--state-dir", default="lab/state",
+                        help="where the run keeps the state it reads back:"
+                             " the seen-file, and the last_check marker")
     parser.add_argument("--init-state", action="store_true",
                         help="write the last_check marker from this run and stop")
     parser.add_argument("--dry-run-notify", action="store_true",
@@ -210,7 +219,11 @@ def main() -> int:
             handle.write(json.dumps(kept, ensure_ascii=False, indent=2) + "\n")
         print(f"saved  {content_path} · {len(kept)} ads")
 
-    seen_path = os.path.join(out_dir, f"{product}-seen.json")
+    # Not in out/: every other file there is derived and disposable, but this one
+    # is an input to the next run. Deleting it re-seeds silently (see first_run
+    # below) or re-announces, so it belongs with the marker it is pruned
+    # against, not with artifacts you are meant to be able to wipe.
+    seen_path = os.path.join(args.state_dir, f"{product}-seen.json")
     if config["notify"]:
         # Seed silently the first time: nobody wants a whole search history
         # delivered as notifications.
