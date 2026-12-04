@@ -31,6 +31,8 @@ content_match_all: false
 # Drop ads selling an accessory *for* the product ("Cover per iPhone 17")
 # rather than the product. Set false to keep everything.
 filter_accessories: true
+accessory_vocabulary:
+  - accessories.yaml
 
 # The accessory words themselves live in lab/config/accessories.yaml. Point at
 # a different file when a product family has its own accessories -- that is
